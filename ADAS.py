@@ -2,45 +2,35 @@ import cv2
 import os
 from ultralytics import YOLO
 
-# ==========================================
-# 1. CONFIGURATION
-# ==========================================
 MODEL_NAME = 'yolov8s.pt'
 COREML_MODEL = 'yolov8s.mlpackage'
-VIDEO_SOURCE = 0  # Change to 0 to use your MacBook Webcam
+VIDEO_SOURCE = 0 # -> webcam open karne ke liye.
 
-# ==========================================
-# 2. APPLE SILICON OPTIMIZATION (COREML)
-# ==========================================
-# Check if the optimized model exists; if not, generate it.
-if not os.path.exists(COREML_MODEL):
+# Checks if the yolov8s.mlpackage file already exists on your computer.
+if not os.path.exists(COREML_MODEL): 
     print(f"CoreML model not found. Exporting {MODEL_NAME} to Apple Neural Engine format...")
     temp_model = YOLO(MODEL_NAME)
 
-    temp_model.export(format='coreml', nms=True)
-    print("Export complete!")
+    temp_model.export(format='coreml', nms=True) # Converts the model into coreML format ,nms[non-maximum suppression] -> 
+    print("Export complete!")  # automatically filter out overlapping boxes around detected objects
 
 print("Loading optimized CoreML model...")
-model = YOLO(COREML_MODEL)
+model = YOLO(COREML_MODEL) # loads new model.
 
-cap = cv2.VideoCapture(VIDEO_SOURCE)
+cap = cv2.VideoCapture(VIDEO_SOURCE) # Opens the video source which was 0 [webcam].
 
-track_history = {}
-HISTORY_LENGTH = 5  # Compare current size to 5 frames ago for stable growth calculation
+track_history = {} # it store the movement history of tracked objects across video frames.
+HISTORY_LENGTH = 5  # It defines number of past object to remember
 
-
-while cap.isOpened():
-    success, frame = cap.read()
+while cap.isOpened(): # loop through the webcam.
+    success, frame = cap.read() # select the next single frame.
     if not success:
         print("End of video stream or cannot read file.")
         break
 
-    # Run YOLOv8 tracking (persist=True keeps object IDs consistent across frames)
-    # CoreML automatically handles delegating this to the M1 GPU/Neural Engine
-    results = model.track(source=frame, persist=True, conf=0.4, verbose=False)
-    
-    # Get the frame with default YOLO bounding boxes and IDs drawn
-    annotated_frame = results[0].plot()
+    results = model.track(source=frame, persist=True, conf=0.4, verbose=False) # detects the objects and multi object tracking.
+
+    annotated_frame = results[0].plot() # draws the standard yolo bounding boxes , labels and ID.
 
     # Ensure detections exist and have tracking IDs
     if results[0].boxes is not None and results[0].boxes.id is not None:
@@ -49,13 +39,12 @@ while cap.isOpened():
         class_ids = results[0].boxes.cls.int().cpu().tolist()
 
         for box, track_id, cls_id in zip(boxes, track_ids, class_ids):
-            # Target Vehicle Classes (COCO Dataset): 2=car, 3=motorcycle, 5=bus, 7=truck
-            if cls_id in [2, 3, 5, 7]:
-                x1, y1, x2, y2 = box
-                current_height = y2 - y1
 
-                # Initialize history list if this is a newly detected vehicle
-                if track_id not in track_history:
+            if cls_id in [2, 3, 5, 7]: # focouses only on specific vechile from COCO dataset
+                x1, y1, x2, y2 = box
+                current_height = y2 - y1 # calculate the size of box.
+
+                if track_id not in track_history: # sotores the recent heights of boxes 
                     track_history[track_id] = []
                 
                 track_history[track_id].append(current_height)
@@ -94,8 +83,6 @@ while cap.isOpened():
     if cv2.waitKey(1) & 0xFF == ord('q'):
         break
 
-# ==========================================
-# 5. CLEANUP
-# ==========================================
+
 cap.release()
 cv2.destroyAllWindows()
